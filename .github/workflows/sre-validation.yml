@@ -1,0 +1,88 @@
+name: SRE Framework Validation
+
+on:
+  push:
+    branches: ["main", "develop"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  validate:
+    name: Run SRE Framework Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pytest-cov pyyaml
+
+      - name: Validate Prometheus YAML syntax
+        run: |
+          python -c "
+          import yaml, sys
+          with open('prometheus-slo-rules.yaml') as f:
+              data = yaml.safe_load(f)
+          groups = data.get('groups', [])
+          print(f'Prometheus rule groups found: {len(groups)}')
+          total_rules = sum(len(g.get('rules', [])) for g in groups)
+          print(f'Total rules (recording + alerting): {total_rules}')
+          assert len(groups) >= 6, f'Expected >= 6 rule groups, got {len(groups)}'
+          assert total_rules >= 20, f'Expected >= 20 rules, got {total_rules}'
+          print('Prometheus YAML validation PASSED')
+          "
+
+      - name: Check CUJ completeness
+        run: |
+          python -c "
+          from runbook_generator import CUJ_DEFINITIONS
+          expected = {'payment_initiation', 'payment_settlement', 'account_query', 'authentication', 'notification'}
+          assert set(CUJ_DEFINITIONS.keys()) == expected, f'Missing CUJs: {expected - set(CUJ_DEFINITIONS.keys())}'
+          print(f'All {len(CUJ_DEFINITIONS)} CUJs present: PASSED')
+          "
+
+      - name: Run pytest suite
+        run: |
+          pytest tests/ -v --tb=short --cov=runbook_generator --cov-report=term-missing
+
+      - name: Validate toil metrics report
+        run: |
+          python runbook_generator.py --toil-report | python -c "
+          import json, sys
+          data = json.load(sys.stdin)
+          assert data['automation_coverage_pct'] >= 70, 'Automation coverage below 70%'
+          assert data['overall_toil_reduction_pct'] >= 50, 'Toil reduction below 50%'
+          assert data['cuj_count'] == 5, 'Expected 5 CUJs'
+          print('Toil metrics validation PASSED')
+          print(f'  Automation coverage: {data[\"automation_coverage_pct\"]}%')
+          print(f'  Toil reduction: {data[\"overall_toil_reduction_pct\"]}%')
+          "
+
+      - name: Generate sample runbook (smoke test)
+        run: |
+          python runbook_generator.py \
+            --alert PaymentInitiationBurnRateCritical \
+            --severity critical \
+            --cuj payment_initiation \
+            --burn-rate 14.0 \
+            --format text | head -20
+          echo "Runbook generation smoke test PASSED"
+
+      - name: Validate error budget computation
+        run: |
+          python -c "
+          from runbook_generator import compute_error_budget_consumed, compute_sli_success_rate
+          # SLI at exact SLO boundary should consume exactly 1x budget
+          sli = compute_sli_success_rate(9990, 10000)
+          consumed = compute_error_budget_consumed(sli, 0.999)
+          assert abs(consumed - 1.0) < 1e-5, f'Expected 1.0 budget consumed, got {consumed}'
+          print(f'Error budget computation PASSED (consumed={consumed:.6f})')
+          "

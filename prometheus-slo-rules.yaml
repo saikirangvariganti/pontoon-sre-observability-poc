@@ -1,0 +1,370 @@
+---
+# Prometheus SLO Recording Rules and Alerting Rules
+# Banking & Payments Platform — 5 CUJ SLOs
+# Pattern: Google SRE Workbook multi-window burn-rate alerting
+
+groups:
+
+  # ─────────────────────────────────────────────────────────────────
+  # CUJ 1: Payment Initiation  SLO = 99.9%
+  # ─────────────────────────────────────────────────────────────────
+  - name: slo_payment_initiation_recording
+    interval: 30s
+    rules:
+      # SLI: success rate
+      - record: sli:payment_initiation:success_rate:5m
+        expr: |
+          sum(rate(http_requests_total{service="payment-initiation", code!~"5.."}[5m]))
+          /
+          sum(rate(http_requests_total{service="payment-initiation"}[5m]))
+
+      - record: sli:payment_initiation:success_rate:1h
+        expr: |
+          sum(rate(http_requests_total{service="payment-initiation", code!~"5.."}[1h]))
+          /
+          sum(rate(http_requests_total{service="payment-initiation"}[1h]))
+
+      - record: sli:payment_initiation:success_rate:5h
+        expr: |
+          sum(rate(http_requests_total{service="payment-initiation", code!~"5.."}[5h]))
+          /
+          sum(rate(http_requests_total{service="payment-initiation"}[5h]))
+
+      # SLI: latency p95
+      - record: sli:payment_initiation:latency_p95:5m
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket{service="payment-initiation"}[5m]))
+            by (le)
+          )
+
+      # SLI: latency p99
+      - record: sli:payment_initiation:latency_p99:5m
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(http_request_duration_seconds_bucket{service="payment-initiation"}[5m]))
+            by (le)
+          )
+
+      # Error budget burn rate (1h window)
+      - record: slo:payment_initiation:error_budget_burn_rate:1h
+        expr: |
+          (1 - sli:payment_initiation:success_rate:1h) / (1 - 0.999)
+
+      # Error budget burn rate (5h window)
+      - record: slo:payment_initiation:error_budget_burn_rate:5h
+        expr: |
+          (1 - sli:payment_initiation:success_rate:5h) / (1 - 0.999)
+
+      # Error budget remaining (28-day rolling)
+      - record: slo:payment_initiation:error_budget_remaining:28d
+        expr: |
+          1 - (
+            sum(increase(http_requests_total{service="payment-initiation", code=~"5.."}[28d]))
+            /
+            sum(increase(http_requests_total{service="payment-initiation"}[28d]))
+          ) / (1 - 0.999)
+
+
+  # ─────────────────────────────────────────────────────────────────
+  # CUJ 2: Payment Settlement  SLO = 99.95%
+  # ─────────────────────────────────────────────────────────────────
+  - name: slo_payment_settlement_recording
+    interval: 30s
+    rules:
+      - record: sli:payment_settlement:success_rate:5m
+        expr: |
+          sum(rate(payment_settlement_requests_total{status="success"}[5m]))
+          /
+          sum(rate(payment_settlement_requests_total[5m]))
+
+      - record: sli:payment_settlement:success_rate:1h
+        expr: |
+          sum(rate(payment_settlement_requests_total{status="success"}[1h]))
+          /
+          sum(rate(payment_settlement_requests_total[1h]))
+
+      - record: sli:payment_settlement:success_rate:5h
+        expr: |
+          sum(rate(payment_settlement_requests_total{status="success"}[5h]))
+          /
+          sum(rate(payment_settlement_requests_total[5h]))
+
+      - record: sli:payment_settlement:latency_p99:5m
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(payment_settlement_duration_seconds_bucket[5m]))
+            by (le)
+          )
+
+      - record: slo:payment_settlement:error_budget_burn_rate:1h
+        expr: |
+          (1 - sli:payment_settlement:success_rate:1h) / (1 - 0.9995)
+
+      - record: slo:payment_settlement:error_budget_burn_rate:5h
+        expr: |
+          (1 - sli:payment_settlement:success_rate:5h) / (1 - 0.9995)
+
+
+  # ─────────────────────────────────────────────────────────────────
+  # CUJ 3: Account Query  SLO = 99.9%
+  # ─────────────────────────────────────────────────────────────────
+  - name: slo_account_query_recording
+    interval: 30s
+    rules:
+      - record: sli:account_query:availability:5m
+        expr: |
+          sum(rate(http_requests_total{service="account-query", code!~"5.."}[5m]))
+          /
+          sum(rate(http_requests_total{service="account-query"}[5m]))
+
+      - record: sli:account_query:availability:1h
+        expr: |
+          sum(rate(http_requests_total{service="account-query", code!~"5.."}[1h]))
+          /
+          sum(rate(http_requests_total{service="account-query"}[1h]))
+
+      - record: sli:account_query:availability:5h
+        expr: |
+          sum(rate(http_requests_total{service="account-query", code!~"5.."}[5h]))
+          /
+          sum(rate(http_requests_total{service="account-query"}[5h]))
+
+      - record: sli:account_query:latency_p50:5m
+        expr: |
+          histogram_quantile(0.50,
+            sum(rate(http_request_duration_seconds_bucket{service="account-query"}[5m]))
+            by (le)
+          )
+
+      - record: sli:account_query:latency_p95:5m
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket{service="account-query"}[5m]))
+            by (le)
+          )
+
+      - record: slo:account_query:error_budget_burn_rate:1h
+        expr: |
+          (1 - sli:account_query:availability:1h) / (1 - 0.999)
+
+      - record: slo:account_query:error_budget_burn_rate:5h
+        expr: |
+          (1 - sli:account_query:availability:5h) / (1 - 0.999)
+
+
+  # ─────────────────────────────────────────────────────────────────
+  # CUJ 4: Authentication  SLO = 99.95%
+  # ─────────────────────────────────────────────────────────────────
+  - name: slo_authentication_recording
+    interval: 30s
+    rules:
+      - record: sli:authentication:success_rate:5m
+        expr: |
+          sum(rate(auth_requests_total{result="success"}[5m]))
+          /
+          sum(rate(auth_requests_total[5m]))
+
+      - record: sli:authentication:success_rate:1h
+        expr: |
+          sum(rate(auth_requests_total{result="success"}[1h]))
+          /
+          sum(rate(auth_requests_total[1h]))
+
+      - record: sli:authentication:success_rate:5h
+        expr: |
+          sum(rate(auth_requests_total{result="success"}[5h]))
+          /
+          sum(rate(auth_requests_total[5h]))
+
+      - record: sli:authentication:latency_p95:5m
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(auth_request_duration_seconds_bucket[5m]))
+            by (le)
+          )
+
+      - record: slo:authentication:error_budget_burn_rate:1h
+        expr: |
+          (1 - sli:authentication:success_rate:1h) / (1 - 0.9995)
+
+      - record: slo:authentication:error_budget_burn_rate:5h
+        expr: |
+          (1 - sli:authentication:success_rate:5h) / (1 - 0.9995)
+
+
+  # ─────────────────────────────────────────────────────────────────
+  # CUJ 5: Notification Delivery  SLO = 99.5%
+  # ─────────────────────────────────────────────────────────────────
+  - name: slo_notification_recording
+    interval: 30s
+    rules:
+      - record: sli:notification:delivery_rate:5m
+        expr: |
+          sum(rate(notification_deliveries_total{status="delivered"}[5m]))
+          /
+          sum(rate(notification_deliveries_total[5m]))
+
+      - record: sli:notification:delivery_rate:1h
+        expr: |
+          sum(rate(notification_deliveries_total{status="delivered"}[1h]))
+          /
+          sum(rate(notification_deliveries_total[1h]))
+
+      - record: sli:notification:delivery_rate:5h
+        expr: |
+          sum(rate(notification_deliveries_total{status="delivered"}[5h]))
+          /
+          sum(rate(notification_deliveries_total[5h]))
+
+      - record: slo:notification:error_budget_burn_rate:1h
+        expr: |
+          (1 - sli:notification:delivery_rate:1h) / (1 - 0.995)
+
+      - record: slo:notification:error_budget_burn_rate:5h
+        expr: |
+          (1 - sli:notification:delivery_rate:5h) / (1 - 0.995)
+
+
+  # ─────────────────────────────────────────────────────────────────
+  # Alerting Rules — Multi-window burn-rate (Google SRE Workbook)
+  # ─────────────────────────────────────────────────────────────────
+  - name: slo_burn_rate_alerts
+    rules:
+
+      # Payment Initiation — Critical (page immediately)
+      - alert: PaymentInitiationBurnRateCritical
+        expr: |
+          slo:payment_initiation:error_budget_burn_rate:1h > 14
+          and
+          slo:payment_initiation:error_budget_burn_rate:5h > 14
+        for: 2m
+        labels:
+          severity: critical
+          cuj: payment_initiation
+          slo_target: "99.9"
+          team: payments-sre
+        annotations:
+          summary: "Payment Initiation SLO critical burn rate"
+          description: >
+            Error budget burning at {{ $value }}x rate over 1h and 5h windows.
+            At this rate the 28-day error budget will be exhausted in
+            {{ printf "%.1f" (div 1.0 $value) }} hours.
+          runbook_url: "https://runbooks.internal/payment-initiation/critical"
+          dashboard_url: "https://grafana.internal/d/payments-slo"
+
+      # Payment Initiation — Warning (ticket)
+      - alert: PaymentInitiationBurnRateWarning
+        expr: |
+          slo:payment_initiation:error_budget_burn_rate:1h > 3
+          and
+          slo:payment_initiation:error_budget_burn_rate:5h > 1
+        for: 15m
+        labels:
+          severity: warning
+          cuj: payment_initiation
+          slo_target: "99.9"
+          team: payments-sre
+        annotations:
+          summary: "Payment Initiation SLO elevated burn rate"
+          description: >
+            Error budget burning at {{ $value }}x rate. Create a ticket
+            and investigate within 4 hours.
+          runbook_url: "https://runbooks.internal/payment-initiation/warning"
+
+      # Payment Initiation — Latency p95 breach
+      - alert: PaymentInitiationLatencyHigh
+        expr: sli:payment_initiation:latency_p95:5m > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          cuj: payment_initiation
+          type: latency
+          team: payments-sre
+        annotations:
+          summary: "Payment Initiation p95 latency above SLO threshold"
+          description: "p95 latency is {{ $value | humanizeDuration }}, threshold 800ms"
+
+      # Payment Settlement — Critical
+      - alert: PaymentSettlementBurnRateCritical
+        expr: |
+          slo:payment_settlement:error_budget_burn_rate:1h > 14
+          and
+          slo:payment_settlement:error_budget_burn_rate:5h > 14
+        for: 2m
+        labels:
+          severity: critical
+          cuj: payment_settlement
+          slo_target: "99.95"
+          team: payments-sre
+        annotations:
+          summary: "Payment Settlement SLO critical burn rate"
+          description: >
+            Settlement SLO error budget burning at {{ $value }}x rate.
+            PCI-DSS incident protocol required.
+          runbook_url: "https://runbooks.internal/payment-settlement/critical"
+
+      # Payment Settlement — Warning
+      - alert: PaymentSettlementBurnRateWarning
+        expr: |
+          slo:payment_settlement:error_budget_burn_rate:1h > 3
+          and
+          slo:payment_settlement:error_budget_burn_rate:5h > 1
+        for: 15m
+        labels:
+          severity: warning
+          cuj: payment_settlement
+          slo_target: "99.95"
+          team: payments-sre
+        annotations:
+          summary: "Payment Settlement SLO elevated burn rate"
+          description: "Settlement error budget at elevated risk. Investigate within 2 hours."
+
+      # Account Query — Critical
+      - alert: AccountQueryBurnRateCritical
+        expr: |
+          slo:account_query:error_budget_burn_rate:1h > 14
+          and
+          slo:account_query:error_budget_burn_rate:5h > 14
+        for: 2m
+        labels:
+          severity: critical
+          cuj: account_query
+          slo_target: "99.9"
+          team: platform-sre
+        annotations:
+          summary: "Account Query SLO critical burn rate"
+          description: "Account query availability SLO breached — page on-call."
+
+      # Authentication — Critical
+      - alert: AuthenticationBurnRateCritical
+        expr: |
+          slo:authentication:error_budget_burn_rate:1h > 14
+          and
+          slo:authentication:error_budget_burn_rate:5h > 14
+        for: 2m
+        labels:
+          severity: critical
+          cuj: authentication
+          slo_target: "99.95"
+          team: platform-sre
+        annotations:
+          summary: "Authentication SLO critical burn rate"
+          description: "Auth SLO error budget burning critically. Security + SRE response required."
+          runbook_url: "https://runbooks.internal/authentication/critical"
+
+      # Notification — Warning only (lower SLO, less urgent)
+      - alert: NotificationBurnRateWarning
+        expr: |
+          slo:notification:error_budget_burn_rate:1h > 6
+          and
+          slo:notification:error_budget_burn_rate:5h > 3
+        for: 30m
+        labels:
+          severity: warning
+          cuj: notification
+          slo_target: "99.5"
+          team: platform-sre
+        annotations:
+          summary: "Notification Delivery SLO elevated burn rate"
+          description: "Notification delivery rate degraded. Investigate within 8 hours."
